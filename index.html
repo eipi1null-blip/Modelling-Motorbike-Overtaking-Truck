@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two Vehicle Distance-Time Motion Applet</title>
+  <style>
+    :root {
+      --blue: #174b9f;
+      --pink: #c8346b;
+      --ink: #303036;
+      --panel: #eef3fb;
+      --road: #595f69;
+      --grid: #e4e4e4;
+      --grid-major: #bfc3c9;
+      --purple: #6254d8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #fff;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: var(--ink);
+    }
+    .applet {
+      width: min(1220px, 100vw);
+      min-height: 760px;
+      border: 2px solid #888;
+      display: grid;
+      grid-template-columns: 285px minmax(0, 1fr);
+      background: #fff;
+      overflow: hidden;
+    }
+    .panel {
+      background: #fff;
+      border-right: 3px solid #1f1f1f;
+      padding: 24px 20px;
+      display: grid;
+      align-content: start;
+      gap: 22px;
+    }
+    .buttonStack {
+      display: grid;
+      gap: 14px;
+      width: 130px;
+    }
+    button {
+      border: 0;
+      border-radius: 7px;
+      background: #244a98;
+      color: #fff;
+      min-height: 52px;
+      padding: 0 18px;
+      font: 800 26px "Segoe UI", Arial, sans-serif;
+      cursor: pointer;
+    }
+    button.secondary { background: #566071; }
+    .toggles {
+      display: grid;
+      gap: 16px;
+      margin-top: 88px;
+    }
+    label.check {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font: 800 36px Georgia, "Times New Roman", serif;
+      color: #4a4a4f;
+      user-select: none;
+    }
+    input[type="checkbox"] {
+      width: 50px;
+      height: 50px;
+      accent-color: var(--purple);
+    }
+    .sliderBlock {
+      display: grid;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #7c7f86;
+      touch-action: pan-y;
+    }
+    .timeLabel {
+      font: 800 36px Georgia, "Times New Roman", serif;
+      color: #555;
+      text-align: center;
+    }
+    .main {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: 210px minmax(0, 1fr);
+      background: #fff;
+    }
+    .roadWrap {
+      position: relative;
+      border-bottom: 2px solid #aab3c3;
+      background: linear-gradient(#f7fbff, #ffffff);
+    }
+    .graphWrap {
+      position: relative;
+      background: #fff;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .readout {
+      position: absolute;
+      right: 18px;
+      top: 14px;
+      display: grid;
+      gap: 7px;
+      padding: 10px 12px;
+      background: rgba(255,255,255,.86);
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.08);
+      font: 800 15px "Segoe UI", Arial, sans-serif;
+      pointer-events: none;
+    }
+    .readout .bike { color: var(--pink); }
+    .readout .truck { color: var(--blue); }
+    @media (max-width: 850px) {
+      .applet {
+        grid-template-columns: 1fr;
+        min-height: 1040px;
+      }
+      .panel {
+        border-right: 0;
+        border-bottom: 3px solid #1f1f1f;
+        grid-template-columns: 150px 1fr;
+        gap: 14px 22px;
+      }
+      .toggles { margin-top: 0; }
+      label.check { font-size: 25px; }
+      input[type="checkbox"] { width: 38px; height: 38px; }
+      .sliderBlock { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="applet">
+    <aside class="panel">
+      <div class="buttonStack">
+        <button id="play">Play</button>
+        <button id="pause" class="secondary">Pause</button>
+        <button id="reset">Reset</button>
+      </div>
+      <div class="toggles">
+        <label class="check"><input id="roadToggle" type="checkbox" />Road</label>
+        <label class="check"><input id="photosToggle" type="checkbox" />Photos</label>
+        <label class="check"><input id="markersToggle" type="checkbox" />Markers</label>
+        <label class="check"><input id="graphToggle" type="checkbox" checked />Graph</label>
+      </div>
+      <div class="sliderBlock">
+        <input id="timeSlider" type="range" min="0" max="10" step="0.01" value="0" />
+        <div class="timeLabel" id="timeLabel">t = 0</div>
+      </div>
+    </aside>
+
+    <section class="main">
+      <div class="roadWrap">
+        <canvas id="roadCanvas"></canvas>
+        <div class="readout">
+          <div class="bike" id="bikeText">Motorbike: 0 m</div>
+          <div class="truck" id="truckText">Truck: 60 m</div>
+        </div>
+      </div>
+      <div class="graphWrap">
+        <canvas id="graphCanvas"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const roadCanvas = document.getElementById("roadCanvas");
+    const graphCanvas = document.getElementById("graphCanvas");
+    const rctx = roadCanvas.getContext("2d");
+    const gctx = graphCanvas.getContext("2d");
+    const timeSlider = document.getElementById("timeSlider");
+    const timeLabel = document.getElementById("timeLabel");
+    const bikeText = document.getElementById("bikeText");
+    const truckText = document.getElementById("truckText");
+    const toggles = {
+      road: document.getElementById("roadToggle"),
+      photos: document.getElementById("photosToggle"),
+      markers: document.getElementById("markersToggle"),
+      graph: document.getElementById("graphToggle")
+    };
+    let playing = false;
+    let lastFrame = null;
+
+    function bikeDistance(t) {
+      if (t <= 3) return (40 / 3) * t;
+      if (t <= 7) return 25 * t - 35;
+      return (40 / 3) * t + 140 / 3;
+    }
+
+    function truckDistance(t) {
+      return 60 + 6 * t;
+    }
+
+    function smoothStep(edge0, edge1, x) {
+      const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return u * u * (3 - 2 * u);
+    }
+
+    function bikeLaneOffset(t) {
+      const moveOut = smoothStep(1.6, 3.1, t);
+      const moveBack = smoothStep(6.8, 8.4, t);
+      return -58 * (moveOut - moveBack);
+    }
+
+    function fmt(n, d = 0) {
+      return n.toFixed(d).replace(/\.0+$/, "");
+    }
+
+    function resizeCanvas(canvas, ctx) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { w: rect.width, h: rect.height };
+    }
+
+    function drawBike(ctx, x, y, s = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      ctx.strokeStyle = "#1d1d22";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-18, 8, 8, 0, Math.PI * 2);
+      ctx.arc(19, 8, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#25252b";
+      ctx.beginPath();
+      ctx.arc(-18, 8, 3, 0, Math.PI * 2);
+      ctx.arc(19, 8, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#202028";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-18, 8);
+      ctx.lineTo(-5, -5);
+      ctx.lineTo(12, -3);
+      ctx.lineTo(19, 8);
+      ctx.moveTo(-5, -5);
+      ctx.lineTo(2, 8);
+      ctx.moveTo(2, 8);
+      ctx.lineTo(-18, 8);
+      ctx.stroke();
+
+      ctx.fillStyle = "#c8346b";
+      ctx.strokeStyle = "#7b1737";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-8, -9);
+      ctx.bezierCurveTo(2, -17, 19, -11, 21, -1);
+      ctx.lineTo(5, -1);
+      ctx.bezierCurveTo(1, -6, -4, -7, -12, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#1d1d22";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(13, -5);
+      ctx.lineTo(27, -13);
+      ctx.lineTo(33, -11);
+      ctx.moveTo(-9, -13);
+      ctx.lineTo(3, -14);
+      ctx.stroke();
+      ctx.fillStyle = "#ffd35a";
+      ctx.beginPath();
+      ctx.moveTo(22, -7);
+      ctx.lineTo(34, -9);
+      ctx.lineTo(23, -13);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#2f2f34";
+      ctx.beginPath();
+      ctx.ellipse(10, -22, 5, 6, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#2f2f34";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(8, -16);
+      ctx.lineTo(4, -7);
+      ctx.moveTo(4, -7);
+      ctx.lineTo(16, 5);
+      ctx.moveTo(6, -10);
+      ctx.lineTo(26, -13);
+      ctx.moveTo(1, -6);
+      ctx.lineTo(-11, 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawTruck(ctx, x, y, s = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.fillStyle = "#2778d7";
+      ctx.strokeStyle = "#0e3f88";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-20, -17, 27, 19);
+      ctx.strokeRect(-20, -17, 27, 19);
+      ctx.fillRect(7, -12, 14, 14);
+      ctx.strokeRect(7, -12, 14, 14);
+      ctx.fillStyle = "#bde4ff";
+      ctx.fillRect(10, -9, 7, 6);
+      ctx.fillStyle = "#202020";
+      ctx.beginPath();
+      ctx.arc(-12, 4, 5, 0, Math.PI * 2);
+      ctx.arc(13, 4, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawRoad() {
+      const { w, h } = resizeCanvas(roadCanvas, rctx);
+      const t = Number(timeSlider.value);
+      const bike = bikeDistance(t);
+      const truck = truckDistance(t);
+      rctx.clearRect(0, 0, w, h);
+      rctx.fillStyle = "#f7fbff";
+      rctx.fillRect(0, 0, w, h);
+      if (!toggles.road.checked) return;
+
+      const pad = 44;
+      const roadY = h * 0.58;
+      const roadH = 86;
+      const maxD = 200;
+      const xOf = d => pad + d / maxD * (w - 2 * pad);
+      rctx.fillStyle = "#5d636d";
+      rctx.fillRect(pad, roadY - roadH / 2, w - 2 * pad, roadH);
+      rctx.strokeStyle = "#fff";
+      rctx.lineWidth = 3;
+      rctx.setLineDash([16, 14]);
+      rctx.beginPath();
+      rctx.moveTo(pad, roadY);
+      rctx.lineTo(w - pad, roadY);
+      rctx.stroke();
+      rctx.setLineDash([]);
+      for (let d = 0; d <= maxD; d += 20) {
+        const x = xOf(d);
+        rctx.strokeStyle = "rgba(255,255,255,.42)";
+        rctx.lineWidth = 1.5;
+        rctx.beginPath();
+        rctx.moveTo(x, roadY - roadH / 2);
+        rctx.lineTo(x, roadY + roadH / 2);
+        rctx.stroke();
+        rctx.fillStyle = "#fff";
+        rctx.font = "700 13px Segoe UI, Arial";
+        rctx.textAlign = "center";
+        rctx.fillText(d, x, roadY + roadH / 2 + 20);
+      }
+      rctx.fillStyle = "#303036";
+      rctx.font = "800 20px Georgia, serif";
+      rctx.textAlign = "center";
+      rctx.fillText("Road position snapshots", w / 2, 30);
+
+      if (toggles.markers.checked) {
+        [[bike, "#c8346b", "Motorbike", roadY + 30 + bikeLaneOffset(t)], [truck, "#174b9f", "Truck", roadY + 30]].forEach(([d, color, label, y]) => {
+          const x = xOf(d);
+          rctx.strokeStyle = color;
+          rctx.lineWidth = 3;
+          rctx.beginPath();
+          rctx.arc(x, y, 16, 0, Math.PI * 2);
+          rctx.stroke();
+          rctx.fillStyle = color;
+          rctx.font = "800 14px Segoe UI, Arial";
+          rctx.fillText(`${label} ${fmt(d)} m`, x, y + (label === "Motorbike" && bikeLaneOffset(t) < -25 ? -24 : 34));
+        });
+      }
+      const bikeY = roadY + 30 + bikeLaneOffset(t);
+      if (toggles.markers.checked && bikeLaneOffset(t) < -8) {
+        rctx.strokeStyle = "rgba(200,52,107,.65)";
+        rctx.lineWidth = 3;
+        rctx.setLineDash([9, 8]);
+        rctx.beginPath();
+        rctx.moveTo(xOf(bike), roadY + 30);
+        rctx.lineTo(xOf(bike), bikeY);
+        rctx.stroke();
+        rctx.setLineDash([]);
+      }
+      drawTruck(rctx, xOf(truck), roadY + 30, 1.05);
+      drawBike(rctx, xOf(bike), bikeY, 1.05);
+    }
+
+    function drawGraph() {
+      const { w, h } = resizeCanvas(graphCanvas, gctx);
+      const t = Number(timeSlider.value);
+      gctx.clearRect(0, 0, w, h);
+      gctx.fillStyle = "#fff";
+      gctx.fillRect(0, 0, w, h);
+      const pad = { l: 82, r: 28, t: 36, b: 70 };
+      const xMax = 10;
+      const yMax = 200;
+      const yMin = -40;
+      const plotW = w - pad.l - pad.r;
+      const plotH = h - pad.t - pad.b;
+      const map = (x, y) => ({
+        x: pad.l + x / xMax * plotW,
+        y: pad.t + (yMax - y) / (yMax - yMin) * plotH
+      });
+
+      if (!toggles.graph.checked) {
+        gctx.fillStyle = "#4f5662";
+        gctx.font = "800 24px Georgia, serif";
+        gctx.textAlign = "center";
+        gctx.fillText("Graph hidden", w / 2, h / 2);
+        return;
+      }
+
+      for (let x = 0; x <= xMax; x += 0.5) {
+        const sx = map(x, 0).x;
+        gctx.strokeStyle = Number.isInteger(x) ? "rgba(0,0,0,.28)" : "rgba(0,0,0,.12)";
+        gctx.lineWidth = Number.isInteger(x) ? 1.4 : 1;
+        gctx.setLineDash(Number.isInteger(x) ? [] : [8, 8]);
+        gctx.beginPath();
+        gctx.moveTo(sx, pad.t);
+        gctx.lineTo(sx, h - pad.b);
+        gctx.stroke();
+      }
+      gctx.setLineDash([]);
+      for (let y = yMin; y <= yMax; y += 20) {
+        const sy = map(0, y).y;
+        gctx.strokeStyle = y % 40 === 0 ? "rgba(0,0,0,.25)" : "rgba(0,0,0,.11)";
+        gctx.lineWidth = y % 40 === 0 ? 1.4 : 1;
+        gctx.beginPath();
+        gctx.moveTo(pad.l, sy);
+        gctx.lineTo(w - pad.r, sy);
+        gctx.stroke();
+      }
+
+      gctx.strokeStyle = "#303036";
+      gctx.lineWidth = 3;
+      gctx.beginPath();
+      gctx.moveTo(map(0, yMin).x, map(0, yMin).y);
+      gctx.lineTo(map(0, yMax).x, map(0, yMax).y - 18);
+      gctx.moveTo(map(0, 0).x, map(0, 0).y);
+      gctx.lineTo(w - pad.r + 4, map(0, 0).y);
+      gctx.stroke();
+      gctx.fillStyle = "#303036";
+      gctx.beginPath();
+      gctx.moveTo(map(0, yMax).x, map(0, yMax).y - 18);
+      gctx.lineTo(map(0, yMax).x - 12, map(0, yMax).y + 14);
+      gctx.lineTo(map(0, yMax).x + 12, map(0, yMax).y + 14);
+      gctx.closePath();
+      gctx.fill();
+      gctx.beginPath();
+      gctx.moveTo(w - pad.r + 4, map(0, 0).y);
+      gctx.lineTo(w - pad.r - 28, map(0, 0).y - 12);
+      gctx.lineTo(w - pad.r - 28, map(0, 0).y + 12);
+      gctx.closePath();
+      gctx.fill();
+
+      gctx.fillStyle = "#333";
+      gctx.font = "800 20px Georgia, serif";
+      gctx.textAlign = "center";
+      gctx.fillText("Time (seconds)", pad.l + plotW * 0.56, h - 22);
+      gctx.fillText("Distance along road (metres)", pad.l + plotW * 0.58, pad.t + 24);
+      gctx.font = "700 16px Georgia, serif";
+      for (let x = 0; x <= 10; x++) {
+        const s = map(x, 0);
+        gctx.fillText(x, s.x, s.y + 28);
+      }
+      gctx.textAlign = "right";
+      for (let y = -40; y <= 200; y += 40) {
+        const s = map(0, y);
+        gctx.fillText(y, s.x - 12, s.y + 5);
+      }
+
+      function trace(fn, color, limitT) {
+        gctx.strokeStyle = color;
+        gctx.lineWidth = 5;
+        gctx.lineCap = "round";
+        gctx.lineJoin = "round";
+        gctx.beginPath();
+        const steps = Math.max(2, Math.round(limitT * 40));
+        for (let i = 0; i <= steps; i++) {
+          const tt = limitT * i / steps;
+          const s = map(tt, fn(tt));
+          if (i === 0) gctx.moveTo(s.x, s.y);
+          else gctx.lineTo(s.x, s.y);
+        }
+        gctx.stroke();
+      }
+      trace(bikeDistance, "#c8346b", t);
+      trace(truckDistance, "#174b9f", t);
+
+      if (toggles.photos.checked) {
+        for (let sec = 0; sec <= Math.floor(t); sec++) {
+          const b = map(sec, bikeDistance(sec));
+          const tr = map(sec, truckDistance(sec));
+          drawBike(gctx, b.x, b.y + 16, 0.62);
+          drawTruck(gctx, tr.x, tr.y - 12, 0.62);
+        }
+      }
+      if (toggles.markers.checked) {
+        for (let sec = 0; sec <= Math.floor(t); sec++) {
+          [[bikeDistance(sec), "#c8346b"], [truckDistance(sec), "#174b9f"]].forEach(([d, color]) => {
+            const s = map(sec, d);
+            gctx.fillStyle = color;
+            gctx.strokeStyle = "#fff";
+            gctx.lineWidth = 2;
+            gctx.beginPath();
+            gctx.arc(s.x, s.y, 8, 0, Math.PI * 2);
+            gctx.fill();
+            gctx.stroke();
+          });
+        }
+      }
+      const nowBike = map(t, bikeDistance(t));
+      const nowTruck = map(t, truckDistance(t));
+      gctx.fillStyle = "#c8346b";
+      gctx.beginPath();
+      gctx.arc(nowBike.x, nowBike.y, 10, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.fillStyle = "#174b9f";
+      gctx.beginPath();
+      gctx.arc(nowTruck.x, nowTruck.y, 10, 0, Math.PI * 2);
+      gctx.fill();
+    }
+
+    function draw() {
+      const t = Number(timeSlider.value);
+      timeLabel.textContent = `t = ${fmt(t, t % 1 ? 1 : 0)}`;
+      bikeText.textContent = `Motorbike: ${fmt(bikeDistance(t), 1)} m`;
+      truckText.textContent = `Truck: ${fmt(truckDistance(t), 1)} m`;
+      drawRoad();
+      drawGraph();
+    }
+
+    function tick(now) {
+      if (!playing) return;
+      if (lastFrame == null) lastFrame = now;
+      const dt = (now - lastFrame) / 1000;
+      lastFrame = now;
+      const next = Math.min(10, Number(timeSlider.value) + dt);
+      timeSlider.value = next;
+      if (next >= 10) playing = false;
+      draw();
+      if (playing) requestAnimationFrame(tick);
+    }
+
+    document.getElementById("play").addEventListener("click", () => {
+      playing = true;
+      lastFrame = null;
+      requestAnimationFrame(tick);
+    });
+    document.getElementById("pause").addEventListener("click", () => {
+      playing = false;
+      lastFrame = null;
+    });
+    document.getElementById("reset").addEventListener("click", () => {
+      playing = false;
+      lastFrame = null;
+      timeSlider.value = 0;
+      draw();
+    });
+    timeSlider.addEventListener("input", () => {
+      playing = false;
+      lastFrame = null;
+      draw();
+    });
+    Object.values(toggles).forEach(toggle => toggle.addEventListener("change", draw));
+    window.addEventListener("resize", draw);
+    draw();
+  </script>
+</body>
+</html>
